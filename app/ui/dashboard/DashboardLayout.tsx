@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { User, Package, Heart, MapPin, Settings, LogOut } from 'lucide-react';
-import { useAuthStore } from '../../store/authStore';
+import { useAuthStore } from '../../lib/authStore';
 
 const navigation = [
   { name: 'Overview', href: '/dashboard', icon: User },

@@ -14,12 +14,11 @@ import { usePathname } from 'next/navigation';
 import { useAuthStore } from '@/app/lib/authStore';
 
 export default function ProfileSideBar() {
-    const { user } = useAuthStore();
+    const { logout } = useAuthStore();
     const pathname = usePathname();
     const navigation = [
         { name: "Dashboard", href: "/profile/dashboard", icon: BarChart3 },
         { name: "Orders", href: "/profile/orders", icon: ShoppingCart },
-        { name: "Settings", href: "/profile/settings", icon: Settings },
     ];
     return (
         <aside className="flex h-[88vh]">
@@ -51,7 +50,7 @@ export default function ProfileSideBar() {
                         );
                     })}
 
-                    <button onClick={() => { }} className="cursor-pointer w-full flex items-center space-x-3 px-4 py-3 rounded-lg text-neutral-600 hover:bg-red-50 hover:text-red-600 transition-colors duration-300">
+                    <button onClick={logout} className="cursor-pointer w-full flex items-center space-x-3 px-4 py-3 rounded-lg text-neutral-600 hover:bg-red-50 hover:text-red-600 transition-colors duration-300">
                         <LogOut className="h-5 w-5" />
                         <span className="font-medium">Sign Out</span>
                     </button>

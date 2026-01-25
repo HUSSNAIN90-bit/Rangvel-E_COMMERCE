@@ -25,10 +25,37 @@ export default function AuthModal() {
     setError(null);
 
     try {
+      // Client-side validation
+      if (!formData.email || !formData.email.trim()) {
+        setError('Email is required');
+        setIsLoading(false);
+        return;
+      }
+
       if (authMode === 'login') {
-        await login(formData.email, formData.password);
+        if (!formData.password || !formData.password.trim()) {
+          setError('Password is required');
+          setIsLoading(false);
+          return;
+        }
+        await login(formData.email.trim(), formData.password);
       } else if (authMode === 'signup') {
-        await signup(formData.name, formData.email, formData.password);
+        if (!formData.name || !formData.name.trim()) {
+          setError('Name is required');
+          setIsLoading(false);
+          return;
+        }
+        if (!formData.password || !formData.password.trim()) {
+          setError('Password is required');
+          setIsLoading(false);
+          return;
+        }
+        if (formData.password !== formData.confirmPassword) {
+          setError('Passwords do not match');
+          setIsLoading(false);
+          return;
+        }
+        await signup(formData.name.trim(), formData.email.trim(), formData.password);
         setShowVerifyNotice(true);
       }
     } catch (error: any) {
