@@ -6,18 +6,86 @@ import rateLimit from "express-rate-limit";
 import { body, validationResult } from "express-validator";
 import adminController from "../controllers/adminController.js";
 import generateToken from "../utils/generateToken.js";
+import multer from "multer";
+import path from "path";
+import { fileURLToPath } from "url";
+import fs from "fs";
+import sanitizeBody from "../middlewares/sanitizeBody.js";
 import {
   adminAuthenticator,
   userAuthenticator,
 } from "../middlewares/authenticate.js";
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// Configure multer for avatar uploads
+const avatarStorage = multer.diskStorage({
+  destination: function (_req, _file, cb) {
+    const uploadPath = path.join(__dirname, "..", "uploads", "avatars");
+    fs.mkdirSync(uploadPath, { recursive: true });
+    cb(null, uploadPath);
+  },
+  filename: function (_req, file, cb) {
+    const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
+    cb(null, uniqueSuffix + path.extname(file.originalname));
+  },
+});
+
+const avatarUpload = multer({
+  storage: avatarStorage,
+  fileFilter: (_req, file, cb) => {
+    // Strict image type validation
+    const allowedMimes = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp'];
+    if (!allowedMimes.includes(file.mimetype)) {
+      return cb(new Error("Only JPEG, PNG, GIF, and WebP image files are allowed!"), false);
+    }
+    // Check file extension
+    const ext = path.extname(file.originalname).toLowerCase();
+    const allowedExts = ['.jpg', '.jpeg', '.png', '.gif', '.webp'];
+    if (!allowedExts.includes(ext)) {
+      return cb(new Error("Invalid file extension. Only .jpg, .jpeg, .png, .gif, .webp are allowed!"), false);
+    }
+    cb(null, true);
+  },
+  limits: { 
+    fileSize: 5 * 1024 * 1024, // 5MB limit
+    files: 1 // Only one file
+  },
+});
+
 const router = express.Router();
 
+// Rate limiting for auth routes
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 5, // Limit each IP to 5 requests per windowMs
+  message: "Too many authentication attempts, please try again later.",
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true, // Don't count successful requests
+});
+
+const strictAuthLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 3, // Limit each IP to 3 requests per windowMs for sensitive operations
+  message: "Too many attempts, please try again later.",
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+// Password complexity validation
+const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]/;
+
 const validateSignUp = [
-  body("email").isEmail().withMessage("Invalid email address"),
+  body("email").isEmail().normalizeEmail().withMessage("Invalid email address"),
+  body("name").trim().isLength({ min: 2, max: 50 }).withMessage("Name must be between 2 and 50 characters"),
   body("password")
     .isLength({ min: 8 })
-    .withMessage("Password must be at least 8 characters long"),
+    .withMessage("Password must be at least 8 characters long")
+    .matches(passwordRegex)
+    .withMessage("Password must contain at least one uppercase letter, one lowercase letter, one number, and one special character"),
+  sanitizeBody,
   (req, res, next) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
@@ -28,8 +96,26 @@ const validateSignUp = [
 ];
 
 const validateLogin = [
-  body("email").isEmail().withMessage("Invalid email address"),
+  body("email").isEmail().normalizeEmail().withMessage("Invalid email address"),
   body("password").notEmpty().withMessage("Password is required"),
+  sanitizeBody,
+  (req, res, next) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({ errors: errors.array() });
+    }
+    next();
+  },
+];
+
+const validateChangePassword = [
+  body("currentPassword").notEmpty().withMessage("Current password is required"),
+  body("newPassword")
+    .isLength({ min: 8 })
+    .withMessage("New password must be at least 8 characters long")
+    .matches(passwordRegex)
+    .withMessage("New password must contain at least one uppercase letter, one lowercase letter, one number, and one special character"),
+  sanitizeBody,
   (req, res, next) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
@@ -82,8 +168,10 @@ router.get('/google/callback',
   }
 );
 router.get("/profile", userAuthenticator, AuthController.getProfile);
-router.post("/signup", validateSignUp, AuthController.signUp);
-router.post("/login", validateLogin, AuthController.login);
+router.put("/profile", userAuthenticator, avatarUpload.single("avatar"), sanitizeBody, AuthController.updateProfile);
+router.put("/change-password", strictAuthLimiter, userAuthenticator, validateChangePassword, AuthController.changePassword);
+router.post("/signup", authLimiter, validateSignUp, AuthController.signUp);
+router.post("/login", authLimiter, validateLogin, AuthController.login);
 router.post("/logout", AuthController.logout);
 router.get("/verify-email", AuthController.verifyEmail);
 

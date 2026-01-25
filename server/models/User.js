@@ -86,6 +86,16 @@ userSchema.pre('save', async function (next) {
 
 
 userSchema.methods.comparePassword = async function (candidatePassword) {
+    // Check if user has a password (Google OAuth users might not have one)
+    if (!this.password) {
+        return false;
+    }
+    
+    // Check if candidate password is provided
+    if (!candidatePassword || typeof candidatePassword !== 'string') {
+        return false;
+    }
+    
     return await bcrypt.compare(candidatePassword, this.password);
 };
 

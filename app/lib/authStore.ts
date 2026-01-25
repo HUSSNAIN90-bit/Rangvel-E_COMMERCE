@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import axios from 'axios';
-import { loginApi, signupApi, logoutApi, profileApi, verifyEmailApi } from './services/auth/auth';
+import { loginApi, signupApi, logoutApi, profileApi, updateProfileApi, verifyEmailApi, changePasswordApi } from './services/auth/auth';
 
 interface User {
   id: string;
@@ -8,6 +8,8 @@ interface User {
   email: string;
   avatar?: string;
   address: string;
+  city?: string;
+  postalCode?: string;
   mobileNumber: string;
 }
 
@@ -24,6 +26,8 @@ interface AuthState {
   logout: () => void;
   resetAuthState: () => void;
   verifyEmail: (token: string) => Promise<void>;
+  updateProfile: (data: FormData | { name?: string; address?: string; city?: string; postalCode?: string; mobileNumber?: string | number }) => Promise<void>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
 }
 
 export const useAuthStore = create<AuthState>((set) => ({
@@ -78,6 +82,29 @@ export const useAuthStore = create<AuthState>((set) => ({
       }
     } catch (err: any) {
       throw new Error(err.response?.data?.message || 'Verification failed');
+    }
+  },
+  updateProfile: async (data) => {
+    try {
+      const res = await updateProfileApi(data);
+      if (res.data.user) {
+        set({ user: res.data.user });
+      }
+    } catch (err: any) {
+      if (err.response?.data?.errors) {
+        throw new Error(err.response.data.errors.map((e: any) => e.msg).join(', '));
+      }
+      throw new Error(err.response?.data?.message || 'Profile update failed');
+    }
+  },
+  changePassword: async (currentPassword, newPassword) => {
+    try {
+      await changePasswordApi(currentPassword, newPassword);
+    } catch (err: any) {
+      if (err.response?.data?.errors) {
+        throw new Error(err.response.data.errors.map((e: any) => e.msg).join(', '));
+      }
+      throw new Error(err.response?.data?.message || 'Password change failed');
     }
   },
 }));

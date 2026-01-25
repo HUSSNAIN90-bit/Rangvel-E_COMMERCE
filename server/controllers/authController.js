@@ -3,6 +3,12 @@ import { validationResult } from "express-validator";
 import generateToken from "../utils/generateToken.js";
 import sendEmail from '../utils/sendEmail.js';
 import crypto from 'crypto';
+import path from "path";
+import { fileURLToPath } from "url";
+import fs from "fs";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 const signUp = async (req, res) => {
   try {
@@ -84,7 +90,7 @@ const verifyEmail = async (req, res) => {
       sameSite: "strict",
       maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days
     });
-    res.status(200).json({ message: 'Email verified successfully!', status: 'success', user: { id: user._id, name: user.name, email: user.email, address: user.address , mobileNumber: user.mobileNumber } });
+    res.status(200).json({ message: 'Email verified successfully!', status: 'success', user: { id: user._id, name: user.name, email: user.email, address: user.address, city: user.city, postalCode: user.postalCode, mobileNumber: user.mobileNumber } });
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: "Sorry, something went wrong on the server.", status: "error" });
@@ -94,11 +100,30 @@ const verifyEmail = async (req, res) => {
 const login = async (req, res) => {
   try {
     const { email, password } = req.body;
+    
+    // Validate input
+    if (!email || !password) {
+      return res.status(400).json({ message: "Email and password are required", status: "error" });
+    }
+    
+    const trimmedPassword = password.trim();
+    if (!trimmedPassword) {
+      return res.status(400).json({ message: "Password cannot be empty", status: "error" });
+    }
+    
     const user = await User.findOne({ email });
     if (!user)
       return res
         .status(400)
         .json({ message: "Invalid credentials", status: "error" });
+
+    // Check if user has a password (Google OAuth users might not have one)
+    if (!user.password) {
+      return res.status(400).json({ 
+        message: "This account was created with Google. Please use Google login.", 
+        status: "error" 
+      });
+    }
 
     if (!user.isVerified) {
       // Generate new token and expiry
@@ -123,7 +148,7 @@ const login = async (req, res) => {
       });
     }
 
-    const isMatch = await user.comparePassword(password.trim());
+    const isMatch = await user.comparePassword(trimmedPassword);
     if (!isMatch) {
       return res
         .status(400)
@@ -151,7 +176,11 @@ const login = async (req, res) => {
           id: user._id,
           name: user.name,
           email: user.email,
-          avatar: user.avatar, // <-- add this
+          avatar: user.avatar,
+          address: user.address,
+          city: user.city,
+          postalCode: user.postalCode,
+          mobileNumber: user.mobileNumber,
         },
       });
   } catch (error) {
@@ -189,8 +218,211 @@ const getProfile = async (req, res) => {
         id: user._id,
         name: user.name,
         email: user.email,
-        avatar: user.avatar, // <-- add this
+        avatar: user.avatar,
+        address: user.address,
+        city: user.city,
+        postalCode: user.postalCode,
+        mobileNumber: user.mobileNumber,
       },
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Sorry, something went wrong on the server.", status: "error" });
+  }
+};
+
+const updateProfile = async (req, res) => {
+  try {
+    const userId = req.user && req.user.id ? req.user.id : req.user;
+    
+    // Handle both JSON and FormData
+    const name = req.body?.name;
+    const address = req.body?.address;
+    const city = req.body?.city;
+    const postalCode = req.body?.postalCode;
+    const mobileNumber = req.body?.mobileNumber;
+    const avatarFile = req.file; // From multer
+    
+    const user = await User.findById(userId);
+    if (!user) {
+      return res.status(404).json({ message: "User not found", status: "error" });
+    }
+
+    // Update only provided fields with valid values
+    // Handle both JSON and FormData (FormData sends everything as strings)
+    if (name !== undefined && name !== null && name !== '') {
+      const trimmedName = String(name).trim();
+      if (trimmedName.length > 0) {
+        user.name = trimmedName;
+      }
+    }
+    
+    if (address !== undefined) {
+      // Handle null or empty string - clear the field
+      const addressStr = address === null || address === '' ? '' : String(address).trim();
+      if (addressStr.length === 0) {
+        // Allow clearing address by setting to undefined
+        user.address = undefined;
+      } else if (addressStr.length >= 5) {
+        user.address = addressStr;
+      } else {
+        return res.status(400).json({ 
+          message: "Address must be at least 5 characters long", 
+          status: "error" 
+        });
+      }
+    }
+
+    if (city !== undefined) {
+      const cityStr = city === null || city === '' ? '' : String(city).trim();
+      if (cityStr.length === 0) {
+        user.city = undefined;
+      } else if (cityStr.length >= 2) {
+        user.city = cityStr;
+      } else {
+        return res.status(400).json({ 
+          message: "City must be at least 2 characters long", 
+          status: "error" 
+        });
+      }
+    }
+
+    if (postalCode !== undefined) {
+      const postalStr = postalCode === null || postalCode === '' ? '' : String(postalCode).trim();
+      if (postalStr.length === 0) {
+        user.postalCode = undefined;
+      } else if (postalStr.length >= 5 && postalStr.length <= 10) {
+        user.postalCode = postalStr;
+      } else {
+        return res.status(400).json({ 
+          message: "Postal code must be between 5 and 10 characters", 
+          status: "error" 
+        });
+      }
+    }
+    
+    if (mobileNumber !== undefined) {
+      // Handle null or empty string - clear the field
+      const mobileStr = mobileNumber === null || mobileNumber === '' ? '' : String(mobileNumber).trim();
+      if (mobileStr.length === 0) {
+        user.mobileNumber = undefined;
+      } else {
+        // Convert to number
+        const phoneNum = parseInt(mobileStr, 10);
+        // Validate it's a valid number
+        if (isNaN(phoneNum) || phoneNum <= 0) {
+          return res.status(400).json({ 
+            message: "Please provide a valid phone number", 
+            status: "error" 
+          });
+        }
+        user.mobileNumber = phoneNum;
+      }
+    }
+
+    // Handle avatar upload
+    if (avatarFile) {
+      // Delete old avatar if it exists and is not external URL
+      if (user.avatar && !user.avatar.startsWith('http')) {
+        const oldAvatarPath = path.join(__dirname, '..', user.avatar);
+        if (fs.existsSync(oldAvatarPath)) {
+          fs.unlinkSync(oldAvatarPath);
+        }
+      }
+      
+      // Save new avatar path
+      user.avatar = `/uploads/avatars/${avatarFile.filename}`;
+    }
+
+    await user.save();
+
+    res.status(200).json({
+      status: "success",
+      message: "Profile updated successfully",
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        avatar: user.avatar,
+        address: user.address,
+        city: user.city,
+        postalCode: user.postalCode,
+        mobileNumber: user.mobileNumber,
+      },
+    });
+  } catch (error) {
+    console.error(error);
+    // Handle validation errors
+    if (error.name === 'ValidationError') {
+      const errors = Object.values(error.errors).map((e) => e.message);
+      return res.status(400).json({ 
+        message: errors.join(', '), 
+        status: "error" 
+      });
+    }
+    res.status(500).json({ message: "Sorry, something went wrong on the server.", status: "error" });
+  }
+};
+
+const changePassword = async (req, res) => {
+  try {
+    const userId = req.user && req.user.id ? req.user.id : req.user;
+    const { currentPassword, newPassword } = req.body;
+
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ 
+        message: "Current password and new password are required", 
+        status: "error" 
+      });
+    }
+
+    // Password validation is handled by express-validator middleware
+    // Additional check for password complexity
+    const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]/;
+    if (newPassword.length < 8 || !passwordRegex.test(newPassword)) {
+      return res.status(400).json({ 
+        message: "New password must be at least 8 characters long and contain at least one uppercase letter, one lowercase letter, one number, and one special character", 
+        status: "error" 
+      });
+    }
+
+    // Check if new password is same as current password
+    if (currentPassword === newPassword) {
+      return res.status(400).json({ 
+        message: "New password must be different from current password", 
+        status: "error" 
+      });
+    }
+
+    const user = await User.findById(userId);
+    if (!user) {
+      return res.status(404).json({ message: "User not found", status: "error" });
+    }
+
+    // Check if user has a password (Google OAuth users might not have one)
+    if (!user.password) {
+      return res.status(400).json({ 
+        message: "Password change not available for this account", 
+        status: "error" 
+      });
+    }
+
+    // Verify current password
+    const isMatch = await user.comparePassword(currentPassword.trim());
+    if (!isMatch) {
+      return res.status(400).json({ 
+        message: "Current password is incorrect", 
+        status: "error" 
+      });
+    }
+
+    // Update password
+    user.password = newPassword.trim();
+    await user.save();
+
+    res.status(200).json({
+      status: "success",
+      message: "Password changed successfully",
     });
   } catch (error) {
     console.error(error);
@@ -204,6 +436,8 @@ const authController = {
   login,
   logout,
   verifyEmail,
+  updateProfile,
+  changePassword,
 };
 
 export default authController;

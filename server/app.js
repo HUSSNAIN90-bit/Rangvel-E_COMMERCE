@@ -68,11 +68,21 @@ app.use("/uploads", (req, res, next) => {
 
 app.use("/uploads", express.static(uploadsPath));
 
+const sessionSecret = process.env.SESSION_SECRET;
+if (!sessionSecret) {
+  console.error('⚠️  WARNING: SESSION_SECRET is not set. Using a weak default secret. Please set SESSION_SECRET in your environment variables for production.');
+}
+
 app.use(session({
-  secret: process.env.SESSION_SECRET || 'secret',
+  secret: sessionSecret || 'change-this-secret-in-production-' + Date.now(),
   resave: false,
   saveUninitialized: false,
-  cookie: { secure: false } // set to true in production with HTTPS
+  cookie: { 
+    secure: process.env.NODE_ENV === "production", // HTTPS only in production
+    httpOnly: true,
+    sameSite: 'strict',
+    maxAge: 30 * 24 * 60 * 60 * 1000 // 30 days
+  }
 }));
 app.use(passport.initialize());
 app.use(passport.session());
