@@ -1,96 +1,148 @@
-import React, { useState } from 'react';
-import { motion } from 'framer-motion';
-import { Package, Eye, Download, RotateCcw, MessageCircle } from 'lucide-react';
+"use client";
 
-const orders = [
-  {
-    id: 'RNG-001',
-    date: '2024-01-15',
-    status: 'Delivered',
-    total: 45000,
-    items: [
-      {
-        name: 'Royal Emerald Bridal Suite',
-        image: 'https://images.pexels.com/photos/1536619/pexels-photo-1536619.jpeg?auto=compress&cs=tinysrgb&w=100&h=100&fit=crop',
-        price: 45000,
-        quantity: 1
-      }
-    ],
-    tracking: 'TRK123456789',
-    deliveryDate: '2024-01-18'
-  },
-  {
-    id: 'RNG-002',
-    date: '2024-01-10',
-    status: 'Processing',
-    total: 28000,
-    items: [
-      {
-        name: 'Golden Threads Formal',
-        image: 'https://images.pexels.com/photos/1040945/pexels-photo-1040945.jpeg?auto=compress&cs=tinysrgb&w=100&h=100&fit=crop',
-        price: 28000,
-        quantity: 1
-      }
-    ],
-    tracking: 'TRK123456790',
-    estimatedDelivery: '2024-01-20'
-  },
-  {
-    id: 'RNG-003',
-    date: '2024-01-05',
-    status: 'Shipped',
-    total: 32000,
-    items: [
-      {
-        name: 'Elegant Ivory Suite',
-        image: 'https://images.pexels.com/photos/1926769/pexels-photo-1926769.jpeg?auto=compress&cs=tinysrgb&w=100&h=100&fit=crop',
-        price: 32000,
-        quantity: 1
-      }
-    ],
-    tracking: 'TRK123456791',
-    estimatedDelivery: '2024-01-22'
-  }
-];
+import React, { useState, useEffect, useCallback } from "react";
+import { useRouter } from "next/navigation";
+import { motion } from "framer-motion";
+import {
+  Package,
+  Eye,
+  Download,
+  RotateCcw,
+  MessageCircle,
+  Loader2,
+} from "lucide-react";
+import {
+  getMyOrders,
+  cancelOrder as cancelOrderApi,
+  type UserOrder,
+  type OrderItem,
+  type OrderItemProduct,
+} from "@/app/lib/services/client/orderApi";
 
-export const OrdersHistory: React.FC = () => {
-  const [selectedOrder, setSelectedOrder] = useState<string | null>(null);
-  const [filterStatus, setFilterStatus] = useState('all');
+const SERVER_MEDIA =
+  process.env.NEXT_PUBLIC_API_URL?.replace("/api", "") ||
+  "http://localhost:5000";
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'Delivered':
-        return 'bg-green-100 text-green-800';
-      case 'Processing':
-        return 'bg-orange-100 text-orange-800';
-      case 'Shipped':
-        return 'bg-blue-100 text-blue-800';
-      case 'Cancelled':
-        return 'bg-red-100 text-red-800';
-      default:
-        return 'bg-neutral-100 text-neutral-800';
+function getProductDisplay(item: OrderItem) {
+  const product = item.product;
+  const name =
+    typeof product === "object" && product !== null && "name" in product
+      ? (product as OrderItemProduct).name
+      : "Product";
+  const price =
+    typeof product === "object" && product !== null && "price" in product
+      ? (product as OrderItemProduct).price
+      : 0;
+  const images =
+    typeof product === "object" && product !== null && "images" in product
+      ? (product as OrderItemProduct).images
+      : [];
+  const image =
+    Array.isArray(images) && images.length > 0
+      ? images[0].startsWith("http")
+        ? images[0]
+        : `${SERVER_MEDIA}${images[0]}`
+      : undefined;
+  return { name, price, image };
+}
+
+export const OrdersHistory = () => {
+  const [orders, setOrders] = useState<UserOrder[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [filterStatus, setFilterStatus] = useState("all");
+  const router = useRouter();
+
+  const fetchOrders = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await getMyOrders();
+      setOrders(data);
+    } catch (err: unknown) {
+      const ax = err as { response?: { status: number; data?: unknown } };
+      if (ax.response?.status === 401) {
+        router.replace("/login");
+        return;
+      }
+      setError("Failed to load orders. Please try again.");
+      setOrders([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [router]);
+
+  useEffect(() => {
+    fetchOrders();
+  }, [fetchOrders]);
+
+  const handleCancelOrder = async (orderId: string) => {
+    setCancellingId(orderId);
+    try {
+      await cancelOrderApi(orderId);
+      setOrders((prev) =>
+        prev.map((o) =>
+          o._id === orderId
+            ? { ...o, status: "cancelled", isCancelled: true }
+            : o
+        )
+      );
+    } catch (err: unknown) {
+      const ax = err as { response?: { status: number; data?: { error?: string } } };
+      if (ax.response?.status === 401) {
+        router.replace("/login");
+        return;
+      }
+      alert(ax.response?.data?.error || "Failed to cancel order.");
+    } finally {
+      setCancellingId(null);
     }
   };
 
-  const filteredOrders = filterStatus === 'all' 
-    ? orders 
-    : orders.filter(order => order.status.toLowerCase() === filterStatus);
+  const getStatusColor = (status: string) => {
+    const s = (status || "").toLowerCase();
+    switch (s) {
+      case "delivered":
+        return "bg-green-100 text-green-800";
+      case "processing":
+      case "pending":
+        return "bg-orange-100 text-orange-800";
+      case "shipped":
+        return "bg-blue-100 text-blue-800";
+      case "cancelled":
+        return "bg-red-100 text-red-800";
+      default:
+        return "bg-neutral-100 text-neutral-800";
+    }
+  };
+
+  const formatStatus = (status: string) =>
+    status ? status.charAt(0).toUpperCase() + status.slice(1) : "Unknown";
+
+  const filteredOrders =
+    filterStatus === "all"
+      ? orders
+      : orders.filter(
+          (o) => (o.status || "").toLowerCase() === filterStatus
+        );
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-playfair font-bold text-neutral-900">Order History</h1>
+          <h1 className="text-2xl font-playfair font-bold text-neutral-900">
+            Order History
+          </h1>
           <p className="text-neutral-600">Track and manage your orders</p>
         </div>
-        
         <select
           value={filterStatus}
           onChange={(e) => setFilterStatus(e.target.value)}
           className="border border-neutral-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-gold-500 focus:border-transparent"
         >
           <option value="all">All Orders</option>
+          <option value="pending">Pending</option>
           <option value="processing">Processing</option>
           <option value="shipped">Shipped</option>
           <option value="delivered">Delivered</option>
@@ -98,129 +150,202 @@ export const OrdersHistory: React.FC = () => {
         </select>
       </div>
 
-      {/* Orders List */}
-      <div className="space-y-4">
-        {filteredOrders.map((order, index) => (
-          <motion.div
-            key={order.id}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: index * 0.1 }}
-            className="bg-white rounded-xl shadow-luxury overflow-hidden"
-          >
-            {/* Order Header */}
-            <div className="p-6 border-b border-neutral-200">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-lg font-semibold text-neutral-900">
-                    Order #{order.id}
-                  </h3>
-                  <p className="text-sm text-neutral-600">
-                    Placed on {new Date(order.date).toLocaleDateString()}
-                  </p>
-                </div>
-                
-                <div className="flex items-center space-x-4">
-                  <span className={`px-3 py-1 rounded-full text-sm font-medium ${getStatusColor(order.status)}`}>
-                    {order.status}
-                  </span>
-                  <span className="text-lg font-bold text-neutral-900">
-                    ₨{order.total.toLocaleString()}
-                  </span>
-                </div>
-              </div>
-            </div>
+      {error && (
+        <div className="bg-red-50 border border-red-200 text-red-800 rounded-lg p-4">
+          {error}
+        </div>
+      )}
 
-            {/* Order Items */}
-            <div className="p-6">
-              <div className="space-y-4">
-                {order.items.map((item, itemIndex) => (
-                  <div key={itemIndex} className="flex items-center space-x-4">
-                    <img
-                      src={item.image}
-                      alt={item.name}
-                      className="w-16 h-16 object-cover rounded-lg"
-                    />
-                    <div className="flex-1">
-                      <h4 className="font-medium text-neutral-900">{item.name}</h4>
-                      <p className="text-sm text-neutral-600">
-                        Quantity: {item.quantity} • ₨{item.price.toLocaleString()}
-                      </p>
-                    </div>
-                  </div>
-                ))}
-              </div>
+      {loading ? (
+        <div className="flex items-center justify-center py-16">
+          <Loader2 className="h-8 w-8 animate-spin text-gold-600" />
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {filteredOrders.map((order, index) => {
+            const isCancelled =
+              (order.status || "").toLowerCase() === "cancelled" ||
+              order.isCancelled;
+            const isPending =
+              (order.status || "").toLowerCase() === "pending";
+            const isDelivered =
+              (order.status || "").toLowerCase() === "delivered";
 
-              {/* Tracking Info */}
-              {order.tracking && (
-                <div className="mt-6 p-4 bg-neutral-50 rounded-lg">
+            return (
+              <motion.div
+                key={order._id}
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.3, delay: index * 0.05 }}
+                className="bg-white rounded-xl shadow-luxury overflow-hidden"
+              >
+                <div className="p-6 border-b border-neutral-200">
                   <div className="flex items-center justify-between">
                     <div>
-                      <div className="text-sm font-medium text-neutral-900">
-                        Tracking Number: {order.tracking}
-                      </div>
-                      <div className="text-sm text-neutral-600">
-                        {order.deliveryDate 
-                          ? `Delivered on ${new Date(order.deliveryDate).toLocaleDateString()}`
-                          : `Estimated delivery: ${new Date(order.estimatedDelivery!).toLocaleDateString()}`
-                        }
-                      </div>
+                      <h3 className="text-lg font-semibold text-neutral-900">
+                        Order #{order.orderId ?? order._id}
+                      </h3>
+                      <p className="text-sm text-neutral-600">
+                        Placed on{" "}
+                        {new Date(order.createdAt).toLocaleDateString()}
+                      </p>
                     </div>
-                    <Package className="h-5 w-5 text-neutral-400" />
+                    <div className="flex items-center space-x-4">
+                      <span
+                        className={`px-3 py-1 rounded-full text-sm font-medium ${getStatusColor(
+                          order.status || ""
+                        )}`}
+                      >
+                        {formatStatus(order.status || "")}
+                      </span>
+                      <span className="text-lg font-bold text-neutral-900">
+                        ₨{(order.totalPrice ?? 0).toLocaleString()}
+                      </span>
+                    </div>
                   </div>
                 </div>
-              )}
 
-              {/* Action Buttons */}
-              <div className="mt-6 flex flex-wrap gap-3">
-                <button className="btn-outline flex items-center space-x-2">
-                  <Eye className="h-4 w-4" />
-                  <span>View Details</span>
-                </button>
-                
-                <button className="btn-outline flex items-center space-x-2">
-                  <Download className="h-4 w-4" />
-                  <span>Download Invoice</span>
-                </button>
+                <div className="p-6">
+                  <div className="space-y-4">
+                    {(order.items || []).map((item, itemIndex) => {
+                      const { name, price, image } = getProductDisplay(item);
+                      const qty = item.Quentity ?? 1;
+                      return (
+                        <div
+                          key={itemIndex}
+                          className="flex items-center space-x-4"
+                        >
+                          {image ? (
+                            <img
+                              src={image}
+                              alt={name}
+                              className="w-16 h-16 object-cover rounded-lg"
+                            />
+                          ) : (
+                            <div className="w-16 h-16 bg-neutral-200 rounded-lg flex items-center justify-center">
+                              <Package className="h-6 w-6 text-neutral-400" />
+                            </div>
+                          )}
+                          <div className="flex-1">
+                            <h4 className="font-medium text-neutral-900">
+                              {name}
+                            </h4>
+                            <p className="text-sm text-neutral-600">
+                              Qty: {qty} • ₨{(price * qty).toLocaleString()}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
 
-                {order.status === 'Delivered' && (
-                  <>
-                    <button className="btn-outline flex items-center space-x-2">
-                      <RotateCcw className="h-4 w-4" />
-                      <span>Return/Exchange</span>
+                  {order.trackingNumber && (
+                    <div className="mt-6 p-4 bg-neutral-50 rounded-lg">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <div className="text-sm font-medium text-neutral-900">
+                            Tracking: {order.trackingNumber}
+                          </div>
+                          {order.deliveredAt ? (
+                            <div className="text-sm text-neutral-600">
+                              Delivered on{" "}
+                              {new Date(
+                                order.deliveredAt
+                              ).toLocaleDateString()}
+                            </div>
+                          ) : (
+                            <div className="text-sm text-neutral-600">
+                              In transit
+                            </div>
+                          )}
+                        </div>
+                        <Package className="h-5 w-5 text-neutral-400" />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="mt-6 flex flex-wrap gap-3">
+                    <button
+                      className="btn-outline flex items-center space-x-2"
+                      type="button"
+                      onClick={() =>
+                        router.push(`/dashboard/orders/${order._id}`)
+                      }
+                    >
+                      <Eye className="h-4 w-4" />
+                      <span>View Details</span>
                     </button>
-                    
-                    <button className="btn-outline flex items-center space-x-2">
-                      <MessageCircle className="h-4 w-4" />
-                      <span>Write Review</span>
+                    <button
+                      className="btn-outline flex items-center space-x-2"
+                      type="button"
+                      onClick={() => alert("Download invoice (coming soon)")}
+                    >
+                      <Download className="h-4 w-4" />
+                      <span>Download Invoice</span>
                     </button>
-                  </>
-                )}
+                    {isDelivered && (
+                      <>
+                        <button
+                          className="btn-outline flex items-center space-x-2"
+                          type="button"
+                          onClick={() =>
+                            alert("Return/exchange (coming soon)")
+                          }
+                        >
+                          <RotateCcw className="h-4 w-4" />
+                          <span>Return/Exchange</span>
+                        </button>
+                        <button
+                          className="btn-outline flex items-center space-x-2"
+                          type="button"
+                          onClick={() => alert("Write review (coming soon)")}
+                        >
+                          <MessageCircle className="h-4 w-4" />
+                          <span>Write Review</span>
+                        </button>
+                      </>
+                    )}
+                    {isPending && !isCancelled && (
+                      <button
+                        className="btn-outline text-red-600 border-red-300 hover:bg-red-50 flex items-center space-x-2"
+                        type="button"
+                        disabled={cancellingId === order._id}
+                        onClick={() => handleCancelOrder(order._id)}
+                      >
+                        {cancellingId === order._id ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : null}
+                        <span>
+                          {cancellingId === order._id
+                            ? "Cancelling..."
+                            : "Cancel Order"}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </motion.div>
+            );
+          })}
+        </div>
+      )}
 
-                {order.status === 'Processing' && (
-                  <button className="btn-outline text-red-600 border-red-300 hover:bg-red-50">
-                    Cancel Order
-                  </button>
-                )}
-              </div>
-            </div>
-          </motion.div>
-        ))}
-      </div>
-
-      {filteredOrders.length === 0 && (
+      {!loading && filteredOrders.length === 0 && (
         <div className="text-center py-12">
           <Package className="h-16 w-16 text-neutral-300 mx-auto mb-4" />
           <h3 className="text-lg font-semibold text-neutral-900 mb-2">
             No orders found
           </h3>
           <p className="text-neutral-600 mb-6">
-            {filterStatus === 'all' 
+            {filterStatus === "all"
               ? "You haven't placed any orders yet."
-              : `No orders with status "${filterStatus}" found.`
-            }
+              : `No orders with status "${filterStatus}" found.`}
           </p>
-          <button className="btn-primary">
+          <button
+            className="btn-primary"
+            type="button"
+            onClick={() => router.push("/products")}
+          >
             Start Shopping
           </button>
         </div>

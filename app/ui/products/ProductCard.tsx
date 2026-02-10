@@ -5,7 +5,7 @@ import { Star, Heart, ShoppingBag, Eye, Share2 } from 'lucide-react';
 import { useWishlistStore } from '../../lib/wishlistStore';
 import { useCartStore } from '../../lib/cartStore';
 
-interface Product {
+export interface Product {
   _id: string;
   name: string;
   price: number;
@@ -15,12 +15,7 @@ interface Product {
   ratings?: { user: string; rating: number; comment?: string }[];
   stock?: {
     color: string;
-    sizes: {
-      S: number;
-      M: number;
-      L: number;
-      XL: number;
-    };
+    sizes: Record<string, number>;
   }[];
   fabricDetails?: {
     material?: string;
@@ -54,6 +49,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, viewMode }) =
 
   const handleWishlistToggle = (e: React.MouseEvent) => {
     e.preventDefault();
+    e.stopPropagation();
     if (isInWishlist(product._id)) {
       removeFromWishlist(product._id);
     } else {

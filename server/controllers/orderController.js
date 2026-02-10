@@ -224,7 +224,13 @@ const getAllOrders = async (req, res) => {
 
 const getOrderById = async (req, res) => {
   try {
-    const order = await Order.findById(req.params.id).select("-paymentDetails");
+    const order = await Order.findById(req.params.id)
+      .select("-paymentDetails")
+      .populate({
+        path: "items.product",
+        select: "name price images",
+      })
+      .lean();
     if (!order) return res.status(404).json({ error: "Order not found" });
     if (order.user.toString() !== req.user.id && !req.user.isAdmin)
       return res.status(403).json({ error: "Forbidden" });
@@ -309,12 +315,15 @@ const updateOrder = async (req, res) => {
 const getUserOrders = async (req, res) => {
   try {
     const user = req.user.id;
-    const orders = await Order.find({ user }).sort({ createdAt: -1 });
+    const orders = await Order.find({ user })
+      .sort({ createdAt: -1 })
+      .populate({
+        path: "items.product",
+        select: "name price images",
+      })
+      .lean();
 
-    if (!orders.length)
-      return res.status(404).json({ error: "No orders found for this user" });
-
-    res.json(orders);
+    res.status(200).json(orders);
   } catch (err) {
     console.error("Get user orders error:", err);
     res.status(500).json({ error: "Server error." });

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
-import axios from 'axios';
 import { loginApi, signupApi, logoutApi, profileApi, updateProfileApi, verifyEmailApi, changePasswordApi } from './services/auth/auth';
+import { useWishlistStore } from './wishlistStore';
 
 interface User {
   id: string;
@@ -16,6 +16,8 @@ interface User {
 interface AuthState {
   user: User | null;
   isAuthenticated: boolean;
+  /** Set to true after initial profile check (cookie restore) has completed */
+  initialAuthChecked: boolean;
   isAuthModalOpen: boolean;
   authMode: 'login' | 'signup' | 'forgot-password';
   setUser: (user: User | null) => void;
@@ -33,6 +35,7 @@ interface AuthState {
 export const useAuthStore = create<AuthState>((set) => ({
   user: null,
   isAuthenticated: false,
+  initialAuthChecked: false,
   isAuthModalOpen: false,
   authMode: 'login',
   setUser: (user) => set({ user, isAuthenticated: !!user }),
@@ -43,6 +46,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       const res = await loginApi(email, password);
       if (res.data.user) {
         set({ user: res.data.user, isAuthenticated: true, isAuthModalOpen: false });
+        useWishlistStore.getState().fetchWishlist();
       }
     } catch (err: any) {
       if (err.response?.data?.errors) {
@@ -56,6 +60,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       const res = await signupApi(name, email, password);
       if (res.data.user) {
         set({ user: res.data.user, isAuthenticated: true, isAuthModalOpen: false });
+        useWishlistStore.getState().fetchWishlist();
       }
     } catch (err: any) {
       if (err.response?.data?.errors) {
@@ -67,6 +72,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   logout: async () => {
     await logoutApi();
     set({ user: null, isAuthenticated: false });
+    useWishlistStore.getState().setItems([]);
   },
   resetAuthState: () => set({
     user: null,
@@ -79,6 +85,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       const res = await verifyEmailApi(token);
       if (res.data.user) {
         set({ user: res.data.user, isAuthenticated: true });
+        useWishlistStore.getState().fetchWishlist();
       }
     } catch (err: any) {
       throw new Error(err.response?.data?.message || 'Verification failed');
@@ -109,13 +116,17 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 }));
 
-// Fetch user profile on app load
+// Fetch user profile on app load (cookie-based session restore)
 if (typeof window !== 'undefined') {
   profileApi()
     .then(res => {
       if (res.data.user) {
         useAuthStore.getState().setUser(res.data.user);
+        useWishlistStore.getState().fetchWishlist();
       }
     })
-    .catch(() => {});
+    .catch(() => {})
+    .finally(() => {
+      useAuthStore.setState({ initialAuthChecked: true });
+    });
 }

@@ -15,13 +15,15 @@ const userSchema = new mongoose.Schema({
         minlength: 2,
         maxlength: 50,
         trim: true,
-    },address: {
+    },
+    address: {
         type: String,
         required: false,
         minlength: 5,
         maxlength: 200,
         trim: true,
-    },city: {
+    },
+    city: {
         type: String,
         required: false,
         minlength: 2,
@@ -41,6 +43,24 @@ const userSchema = new mongoose.Schema({
         minlength: 10,
         maxlength: 15,
     },
+    addresses: [
+        {
+            type: {
+                type: String,
+                enum: ['home', 'office', 'other'],
+                default: 'home',
+            },
+            title: { type: String, required: true, trim: true, maxlength: 50 },
+            name: { type: String, required: true, trim: true, maxlength: 100 },
+            address: { type: String, required: true, trim: true, maxlength: 200 },
+            city: { type: String, required: true, trim: true, maxlength: 80 },
+            state: { type: String, required: true, trim: true, maxlength: 80 },
+            postalCode: { type: String, required: true, trim: true, maxlength: 10 },
+            country: { type: String, default: 'Pakistan', trim: true, maxlength: 80 },
+            phone: { type: String, required: true, trim: true, maxlength: 20 },
+            isDefault: { type: Boolean, default: false },
+        },
+    ],
     email: {
         type: String,
         required: true,
@@ -72,6 +92,12 @@ const userSchema = new mongoose.Schema({
         {
             type: mongoose.Schema.Types.ObjectId,
             ref: 'Order',
+        },
+    ],
+    wishlist: [
+        {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'Product',
         },
     ],
 }, {

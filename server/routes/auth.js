@@ -2,6 +2,8 @@
 // dotenv.config();
 import express from "express";
 import AuthController from "../controllers/authController.js";
+import addressController from "../controllers/addressController.js";
+import wishlistController from "../controllers/wishlistController.js";
 import rateLimit from "express-rate-limit";
 import { body, validationResult } from "express-validator";
 import adminController from "../controllers/adminController.js";
@@ -174,5 +176,18 @@ router.post("/signup", authLimiter, validateSignUp, AuthController.signUp);
 router.post("/login", authLimiter, validateLogin, AuthController.login);
 router.post("/logout", AuthController.logout);
 router.get("/verify-email", AuthController.verifyEmail);
+
+// Address book (authenticated user only)
+router.get("/addresses", userAuthenticator, addressController.getAddresses);
+router.post("/addresses", userAuthenticator, sanitizeBody, addressController.addAddress);
+router.put("/addresses/:id", userAuthenticator, sanitizeBody, addressController.updateAddress);
+router.delete("/addresses/:id", userAuthenticator, addressController.deleteAddress);
+router.patch("/addresses/:id/default", userAuthenticator, addressController.setDefaultAddress);
+
+// Wishlist (authenticated user only)
+router.get("/wishlist", userAuthenticator, wishlistController.getWishlist);
+router.post("/wishlist", userAuthenticator, sanitizeBody, wishlistController.addToWishlist);
+router.delete("/wishlist/clear", userAuthenticator, wishlistController.clearWishlist);
+router.delete("/wishlist/:productId", userAuthenticator, wishlistController.removeFromWishlist);
 
 export default router;
