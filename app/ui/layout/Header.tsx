@@ -213,13 +213,13 @@ export const Header: React.FC = () => {
                 </button>
                 <div className="absolute right-0 mt-2 w-48 bg-white rounded-lg shadow-luxury-lg border border-neutral-200 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-300">
                   <Link
-                    href="/profile/dashboard"
+                    href="/dashboard"
                     className="block px-4 py-2 text-sm text-neutral-700 hover:bg-neutral-50 rounded-t-lg"
                   >
                     Dashboard
                   </Link>
                   <Link
-                    href="/profile/orders"
+                    href="/dashboard/orders"
                     className="block px-4 py-2 text-sm text-neutral-700 hover:bg-neutral-50"
                   >
                     Orders

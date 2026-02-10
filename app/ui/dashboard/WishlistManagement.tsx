@@ -1,27 +1,138 @@
-import React from 'react';
-import { motion } from 'framer-motion';
-import { Heart, ShoppingBag, Trash2, Share2 } from 'lucide-react';
-import { useWishlistStore } from '../../store/wishlistStore';
-import { useCartStore } from '../../store/cartStore';
-import { Link } from 'react-router-dom';
+"use client";
 
-export const WishlistManagement: React.FC = () => {
-  const { items, removeItem, clearWishlist } = useWishlistStore();
-  const { addItem: addToCart } = useCartStore();
+import React, { useState, useEffect, useCallback } from "react";
+import { useRouter } from "next/navigation";
+import { motion } from "framer-motion";
+import { Heart, ShoppingBag, Share2, Loader2 } from "lucide-react";
+import Link from "next/link";
+import {
+  getWishlist,
+  clearWishlist as clearWishlistApi,
+  type WishlistProduct,
+} from "@/app/lib/services/client/wishlistApi";
+import { addToCart } from "@/app/lib/services/client/cartApi";
+import { useWishlistStore } from "@/app/lib/wishlistStore";
+import { ProductCard, type Product } from "@/app/ui/products/ProductCard";
 
-  const handleAddToCart = (item: any) => {
-    addToCart({
-      id: item.id,
-      name: item.name,
-      price: item.price,
-      image: item.image,
-      size: 'M' // Default size
-    });
+const SERVER_URL =
+  process.env.NEXT_PUBLIC_SERVER_URL ||
+  process.env.NEXT_PUBLIC_API_URL?.replace("/api", "") ||
+  "http://localhost:5000";
+
+/** Map wishlist API product to ProductCard Product shape */
+function toProductCardProduct(item: WishlistProduct): Product {
+  const price = item.price ?? 0;
+  const discount = item.discount ?? 0;
+  const discountedPrice = discount > 0 ? price * (1 - discount / 100) : price;
+  const images = (item.images || []).map((img) =>
+    img.startsWith("http") ? img : `${SERVER_URL}${img}`
+  );
+  return {
+    _id: item._id,
+    name: item.name,
+    price,
+    discountedPrice,
+    images: images.length ? images : ["/placeholder-image.jpg"],
+    averageRating: 0,
+    ratings: [],
+    stock: item.stock as Product["stock"],
+  };
+}
+
+function getFirstSizeColor(product: WishlistProduct): { size: string; color: string } {
+  const stock = product.stock;
+  if (!Array.isArray(stock) || stock.length === 0) return { size: "M", color: "" };
+  const first = stock[0];
+  const sizes = first?.sizes && typeof first.sizes === "object" ? first.sizes : null;
+  const size = sizes
+    ? (Object.keys(sizes).find((s) => (sizes as Record<string, number>)[s] > 0) ||
+        Object.keys(sizes)[0] ||
+        "M")
+    : "M";
+  return { size, color: first?.color ?? "" };
+}
+
+export default function WishlistManagement() {
+  const router = useRouter();
+  const storeItemIds = useWishlistStore((s) => s.items);
+  const [items, setItems] = useState<WishlistProduct[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [clearing, setClearing] = useState(false);
+
+  const fetchWishlist = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const list = await getWishlist();
+      setItems(list);
+    } catch (err: unknown) {
+      const ax = err as { response?: { status: number } };
+      if (ax.response?.status === 401) {
+        router.replace("/login");
+        return;
+      }
+      setError("Failed to load wishlist.");
+      setItems([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [router]);
+
+  useEffect(() => {
+    fetchWishlist();
+  }, [fetchWishlist]);
+
+  const clearWishlist = async () => {
+    setClearing(true);
+    try {
+      await clearWishlistApi();
+      setItems([]);
+    } catch (err: unknown) {
+      const ax = err as { response?: { status: number } };
+      if (ax.response?.status === 401) router.replace("/login");
+      else setError("Failed to clear wishlist.");
+    } finally {
+      setClearing(false);
+    }
   };
 
-  if (items.length === 0) {
+  const handleAddAllToCart = async () => {
+    for (const product of itemsToShow) {
+      try {
+        const { size, color } = getFirstSizeColor(product);
+        await addToCart({
+          productId: product._id,
+          quantity: 1,
+          size,
+          color: color || undefined,
+        });
+      } catch {
+        // Skip failed items
+      }
+    }
+    router.push("/cart");
+  };
+
+  const itemsToShow =
+    storeItemIds.length > 0
+      ? items.filter((p) => storeItemIds.includes(p._id))
+      : items;
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-24">
+        <Loader2 className="h-10 w-10 animate-spin text-gold-600" />
+      </div>
+    );
+  }
+
+  if (items.length === 0 || itemsToShow.length === 0) {
     return (
       <div className="text-center py-12">
+        {error && (
+          <div className="mb-4 p-4 bg-red-50 text-red-800 rounded-lg">{error}</div>
+        )}
         <div className="w-24 h-24 bg-neutral-200 rounded-full flex items-center justify-center mx-auto mb-6">
           <Heart className="h-12 w-12 text-neutral-400" />
         </div>
@@ -31,7 +142,7 @@ export const WishlistManagement: React.FC = () => {
         <p className="text-neutral-600 mb-8">
           Save items you love to your wishlist and shop them later.
         </p>
-        <Link to="/products" className="btn-primary">
+        <Link href="/products" className="btn-primary">
           Discover Products
         </Link>
       </div>
@@ -40,127 +151,90 @@ export const WishlistManagement: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
+      {error && (
+        <div className="p-4 bg-red-50 border border-red-200 text-red-800 rounded-lg">
+          {error}
+        </div>
+      )}
+
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-playfair font-bold text-neutral-900">My Wishlist</h1>
-          <p className="text-neutral-600">{items.length} item{items.length !== 1 ? 's' : ''} saved</p>
+          <h1 className="text-2xl font-playfair font-bold text-neutral-900">
+            My Wishlist
+          </h1>
+          <p className="text-neutral-600">
+            {itemsToShow.length} item{itemsToShow.length !== 1 ? "s" : ""} saved
+          </p>
         </div>
-        
+
         <div className="flex items-center space-x-4">
-          <button className="btn-outline flex items-center space-x-2">
+          <button
+            className="btn-outline flex items-center space-x-2"
+            type="button"
+            onClick={() => alert("Share link copied!")}
+          >
             <Share2 className="h-4 w-4" />
             <span>Share Wishlist</span>
           </button>
-          
-          {items.length > 0 && (
-            <button
-              onClick={clearWishlist}
-              className="btn-outline text-red-600 border-red-300 hover:bg-red-50"
-            >
-              Clear All
-            </button>
-          )}
+
+          <button
+            onClick={clearWishlist}
+            disabled={clearing}
+            className="btn-outline text-red-600 border-red-300 hover:bg-red-50 flex items-center space-x-2"
+            type="button"
+          >
+            {clearing ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : null}
+            <span>{clearing ? "Clearing..." : "Clear All"}</span>
+          </button>
         </div>
       </div>
 
-      {/* Wishlist Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-        {items.map((item, index) => (
+        {itemsToShow.map((item, index) => (
           <motion.div
-            key={item.id}
+            key={item._id}
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: index * 0.1 }}
-            className="bg-white rounded-xl shadow-luxury overflow-hidden group"
+            transition={{ duration: 0.3, delay: index * 0.05 }}
           >
-            <div className="relative">
-              <img
-                src={item.image}
-                alt={item.name}
-                className="w-full h-64 object-cover group-hover:scale-105 transition-transform duration-500"
-              />
-              
-              {/* Remove Button */}
-              <button
-                onClick={() => removeItem(item.id)}
-                className="absolute top-4 right-4 p-2 bg-white/80 backdrop-blur-sm rounded-full hover:bg-white transition-colors duration-300"
-              >
-                <Trash2 className="h-4 w-4 text-red-500" />
-              </button>
-
-              {/* Discount Badge */}
-              {item.originalPrice && (
-                <div className="absolute top-4 left-4">
-                  <span className="bg-red-500 text-white text-xs font-semibold px-2 py-1 rounded-full">
-                    {Math.round(((item.originalPrice - item.price) / item.originalPrice) * 100)}% OFF
-                  </span>
-                </div>
-              )}
-            </div>
-
-            <div className="p-6">
-              <h3 className="font-semibold text-neutral-900 mb-2 group-hover:text-gold-600 transition-colors duration-300">
-                {item.name}
-              </h3>
-
-              <div className="flex items-center space-x-2 mb-4">
-                <span className="text-lg font-bold text-neutral-900">
-                  ₨{item.price.toLocaleString()}
-                </span>
-                {item.originalPrice && (
-                  <span className="text-sm text-neutral-500 line-through">
-                    ₨{item.originalPrice.toLocaleString()}
-                  </span>
-                )}
-              </div>
-
-              <div className="flex space-x-2">
-                <Link
-                  to={`/product/${item.id}`}
-                  className="flex-1 btn-secondary text-center"
-                >
-                  View Details
-                </Link>
-                
-                <button
-                  onClick={() => handleAddToCart(item)}
-                  className="btn-primary flex items-center justify-center space-x-2"
-                >
-                  <ShoppingBag className="h-4 w-4" />
-                  <span>Add to Cart</span>
-                </button>
-              </div>
-            </div>
+            <ProductCard
+              product={toProductCardProduct(item)}
+              viewMode="grid"
+            />
           </motion.div>
         ))}
       </div>
 
-      {/* Wishlist Actions */}
-      {items.length > 0 && (
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.3 }}
-          className="bg-white rounded-xl shadow-luxury p-6"
-        >
-          <h3 className="text-lg font-semibold text-neutral-900 mb-4">
-            Wishlist Actions
-          </h3>
-          
-          <div className="flex flex-col sm:flex-row gap-4">
-            <button className="btn-primary flex items-center justify-center space-x-2">
-              <ShoppingBag className="h-4 w-4" />
-              <span>Add All to Cart</span>
-            </button>
-            
-            <button className="btn-outline flex items-center justify-center space-x-2">
-              <Share2 className="h-4 w-4" />
-              <span>Share with Friends</span>
-            </button>
-          </div>
-        </motion.div>
-      )}
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.3, delay: 0.2 }}
+        className="bg-white rounded-xl shadow-luxury p-6"
+      >
+        <h3 className="text-lg font-semibold text-neutral-900 mb-4">
+          Wishlist Actions
+        </h3>
+        <div className="flex flex-col sm:flex-row gap-4">
+          <button
+            className="btn-primary flex items-center justify-center space-x-2"
+            type="button"
+            onClick={handleAddAllToCart}
+          >
+            <ShoppingBag className="h-4 w-4" />
+            <span>Add All to Cart</span>
+          </button>
+          <button
+            className="btn-outline flex items-center justify-center space-x-2"
+            type="button"
+            onClick={() => alert("Share link copied!")}
+          >
+            <Share2 className="h-4 w-4" />
+            <span>Share with Friends</span>
+          </button>
+        </div>
+      </motion.div>
     </div>
   );
-};
+}

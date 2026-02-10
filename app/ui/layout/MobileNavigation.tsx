@@ -2,9 +2,9 @@ import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Home, Search, ShoppingBag, Heart, User } from 'lucide-react';
-import { useCartStore } from '../../store/cartStore';
-import { useWishlistStore } from '../../store/wishlistStore';
-import { useAuthStore } from '../../store/authStore';
+import { useCartStore } from '../../lib/cartStore';
+import { useWishlistStore } from '../../lib/wishlistStore';
+import { useAuthStore } from '../../lib/authStore';
 
 export const MobileNavigation: React.FC = () => {
   const pathname = usePathname();
